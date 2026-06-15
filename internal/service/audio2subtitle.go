@@ -30,6 +30,65 @@ func filterStandaloneQuotes(text string) string {
 	return text
 }
 
+func containsHanScript(text string) bool {
+	for _, r := range text {
+		if (r >= 0x3400 && r <= 0x4DBF) || (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0xF900 && r <= 0xFAFF) {
+			return true
+		}
+	}
+	return false
+}
+
+func invalidTranslationForTarget(text string, targetLang types.StandardLanguageCode) bool {
+	if targetLang != types.LanguageNamePortuguese {
+		return false
+	}
+	lower := strings.ToLower(text)
+	return containsHanScript(text) ||
+		strings.Contains(lower, "este texto segue") ||
+		strings.Contains(lower, "diretrizes fornecidas") ||
+		strings.Contains(lower, "nota:") ||
+		strings.Contains(lower, "observação:") ||
+		strings.Contains(lower, "target sentence") ||
+		strings.Contains(lower, "previous sentences") ||
+		strings.Contains(lower, "next sentences") ||
+		strings.Contains(lower, "translation task") ||
+		strings.Contains(lower, "natural, fluent translation")
+}
+
+func cleanTranslationForTarget(text string, targetLang types.StandardLanguageCode) string {
+	text = strings.TrimSpace(text)
+	if targetLang != types.LanguageNamePortuguese {
+		return text
+	}
+
+	paragraphs := strings.Split(text, "\n\n")
+	if len(paragraphs) > 0 {
+		text = strings.TrimSpace(paragraphs[0])
+	}
+
+	var kept []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		lower := strings.ToLower(line)
+		if line == "" ||
+			strings.HasPrefix(lower, "nota:") ||
+			strings.HasPrefix(lower, "note:") ||
+			strings.HasPrefix(lower, "observação:") ||
+			strings.HasPrefix(lower, "tradução:") ||
+			strings.HasPrefix(lower, "translation:") ||
+			strings.Contains(lower, "este texto segue") ||
+			strings.Contains(lower, "diretrizes fornecidas") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if len(kept) == 0 {
+		return strings.TrimSpace(text)
+	}
+	return strings.TrimSpace(strings.Join(kept, " "))
+}
+
 // 翻译结果数据结构
 type TranslatedItem struct {
 	OriginText     string
@@ -228,7 +287,29 @@ func (s Service) splitTextAndTranslateV2(basePath, inputText string, originLang,
 
 			prompt := fmt.Sprintf(types.SplitTextWithContextPrompt, types.GetStandardLanguageName(targetLang), previousSentences, originText, nextSentences)
 
-			translatedText, err := s.ChatCompleter.ChatCompletion(prompt)
+			var translatedText string
+			var err error
+			for attempt := 0; attempt < 3; attempt++ {
+				currentPrompt := prompt
+				if attempt > 0 {
+					currentPrompt += "\n\nRetry requirement: output only one natural Brazilian Portuguese sentence. Do not include Chinese characters, prompt text, notes, explanations, markdown, or labels."
+				}
+				translatedText, err = s.ChatCompleter.ChatCompletion(currentPrompt)
+				if err != nil {
+					continue
+				}
+				translatedText = cleanTranslationForTarget(translatedText, targetLang)
+				if invalidTranslationForTarget(translatedText, targetLang) {
+					err = fmt.Errorf("invalid translation for target language")
+					log.GetLogger().Warn("splitTextAndTranslateV2 rejected invalid translation",
+						zap.Int("attempt", attempt+1),
+						zap.String("targetLang", string(targetLang)),
+						zap.String("translation", translatedText),
+						zap.String("original text", originText))
+					continue
+				}
+				break
+			}
 			if err != nil {
 				log.GetLogger().Error("splitTextAndTranslateV2 llm translate error", zap.Error(err), zap.Any("original text", originText))
 				results[index] = &TranslatedItem{
@@ -236,7 +317,6 @@ func (s Service) splitTextAndTranslateV2(basePath, inputText string, originLang,
 					TranslatedText: originText,
 				}
 			} else {
-				translatedText = strings.TrimSpace(translatedText)
 				results[index] = &TranslatedItem{
 					OriginText:     originText,
 					TranslatedText: translatedText,
@@ -1330,7 +1410,7 @@ func (s Service) splitLongSentence(item *TranslatedItem) ([]*TranslatedItem, err
 			TranslatedPart string `json:"translated_part"`
 		} `json:"align"`
 	}
-	if err := json.Unmarshal([]byte(util.CleanMarkdownCodeBlock(response)), &splitResult); err != nil {
+	if err := json.Unmarshal([]byte(util.CleanJSONResponse(response)), &splitResult); err != nil {
 		log.GetLogger().Error("splitLongSentence parse split result error", zap.Error(err), zap.Any("response", response))
 		return nil, fmt.Errorf("parse split result error: %w", err)
 	}
@@ -1369,7 +1449,7 @@ func (s Service) splitOriginLongSentence(sentence string) ([]string, error) {
 			} `json:"short_sentences"`
 		}
 
-		cleanResponse := util.CleanMarkdownCodeBlock(response)
+		cleanResponse := util.CleanJSONResponse(response)
 		if err = json.Unmarshal([]byte(cleanResponse), &splitResult); err != nil {
 			log.GetLogger().Error("splitOriginLongSentence parse split result error", zap.Error(err), zap.Any("response", response))
 			continue

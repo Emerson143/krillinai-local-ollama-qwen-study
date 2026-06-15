@@ -1,6 +1,8 @@
-.idea
+.idea/
 .claude/
 .github/
+.gocache/
+.gotelemetry/
 docs/plans/
 docs/superpowers/
 tasks/
@@ -11,6 +13,8 @@ bin/
 models/
 uploads/
 app.log
+server.out.log
+server.err.log
 build/
 dist/
 

@@ -528,7 +528,7 @@ func checkModel(whisperType string) error {
 		modelPath = fmt.Sprintf("./models/whispercpp/ggml-%s.bin", model)
 		if _, err = os.Stat(modelPath); os.IsNotExist(err) {
 			log.GetLogger().Info(fmt.Sprintf("没有找到whisper.cpp模型%s,即将开始自动下载", modelPath))
-			downloadUrl := fmt.Sprintf("https://gitcode.com/hf_mirrors/ai-gitcode/whisper.cpp/blob/main/ggml-%s.bin", model)
+			downloadUrl := fmt.Sprintf("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-%s.bin", model)
 			err = util.DownloadFile(downloadUrl, fmt.Sprintf("./models/whispercpp/ggml-%s.bin", model), config.Conf.App.Proxy)
 			if err != nil {
 				log.GetLogger().Info("下载whisper.cpp模型失败", zap.Error(err))

@@ -312,3 +312,66 @@ func CleanMarkdownCodeBlock(response string) string {
 	cleaned := re.ReplaceAllString(response, "")
 	return strings.TrimSpace(cleaned)
 }
+
+func CleanJSONResponse(response string) string {
+	cleaned := CleanMarkdownCodeBlock(response)
+	if json.Valid([]byte(cleaned)) {
+		return cleaned
+	}
+
+	start := -1
+	for i, r := range cleaned {
+		if r == '{' || r == '[' {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return cleaned
+	}
+
+	var stack []rune
+	inString := false
+	escaped := false
+	for i, r := range cleaned[start:] {
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if r == '\\' {
+				escaped = true
+				continue
+			}
+			if r == '"' {
+				inString = false
+			}
+			continue
+		}
+
+		switch r {
+		case '"':
+			inString = true
+		case '{', '[':
+			stack = append(stack, r)
+		case '}', ']':
+			if len(stack) == 0 {
+				return cleaned
+			}
+			open := stack[len(stack)-1]
+			if (open == '{' && r != '}') || (open == '[' && r != ']') {
+				return cleaned
+			}
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				candidate := strings.TrimSpace(cleaned[start : start+i+len(string(r))])
+				if json.Valid([]byte(candidate)) {
+					return candidate
+				}
+				return cleaned
+			}
+		}
+	}
+
+	return cleaned
+}

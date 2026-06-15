@@ -124,7 +124,7 @@ var StandardLanguageCode2Name = map[StandardLanguageCode]string{
 	LanguageNameItalian:            "Italiano",
 	LanguageNameKorean:             "한국어",
 	LanguageNameMalaysian:          "Bahasa Melayu",
-	LanguageNamePortuguese:         "Português",
+	LanguageNamePortuguese:         "Brazilian Portuguese (Português do Brasil)",
 	LanguageNameRussian:            "Русский язык",
 	LanguageNameSpanish:            "Español",
 	LanguageNameThai:               "ภาษาไทย",

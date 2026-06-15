@@ -28,24 +28,24 @@ func (c *WhispercppProcessor) Transcription(audioFile, language, workDir string)
 		"--file", audioFile,
 	}
 	cmd := exec.Command(storage.WhispercppPath, cmdArgs...)
-	log.GetLogger().Info("WhispercppProcessor转录开始", zap.String("cmd", cmd.String()))
+	log.GetLogger().Info("WhispercppProcessor transcricao iniciada", zap.String("cmd", cmd.String()))
 	output, err := cmd.CombinedOutput()
 	if err != nil && !strings.Contains(string(output), "output_json: saving output to") {
-		log.GetLogger().Error("WhispercppProcessor  cmd 执行失败", zap.String("output", string(output)), zap.Error(err))
+		log.GetLogger().Error("WhispercppProcessor falha ao executar comando", zap.String("output", string(output)), zap.Error(err))
 		return nil, err
 	}
-	log.GetLogger().Info("WhispercppProcessor转录json生成完毕", zap.String("audio file", audioFile))
+	log.GetLogger().Info("WhispercppProcessor json da transcricao gerado", zap.String("audio file", audioFile))
 
 	var result types.WhispercppOutput
 	fileData, err := os.Open(util.ChangeFileExtension(audioFile, ".json"))
 	if err != nil {
-		log.GetLogger().Error("WhispercppProcessor 打开json文件失败", zap.Error(err))
+		log.GetLogger().Error("WhispercppProcessor falha ao abrir arquivo json", zap.Error(err))
 		return nil, err
 	}
 	defer fileData.Close()
 	decoder := json.NewDecoder(fileData)
 	if err = decoder.Decode(&result); err != nil {
-		log.GetLogger().Error("WhispercppProcessor 解析json文件失败", zap.Error(err))
+		log.GetLogger().Error("WhispercppProcessor falha ao abrir arquivo json", zap.Error(err))
 		return nil, err
 	}
 
@@ -58,13 +58,13 @@ func (c *WhispercppProcessor) Transcription(audioFile, language, workDir string)
 		for _, word := range segment.Tokens {
 			fromSec, err := parseTimestampToSeconds(word.Timestamps.From)
 			if err != nil {
-				log.GetLogger().Error("解析开始时间失败", zap.Error(err))
+				log.GetLogger().Error("falha ao interpretar tempo inicial", zap.Error(err))
 				return nil, err
 			}
 
 			toSec, err := parseTimestampToSeconds(word.Timestamps.To)
 			if err != nil {
-				log.GetLogger().Error("解析结束时间失败", zap.Error(err))
+				log.GetLogger().Error("falha ao interpretar tempo final", zap.Error(err))
 				return nil, err
 			}
 			regex := regexp.MustCompile(`^\[.*\]$`)

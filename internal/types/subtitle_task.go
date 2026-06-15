@@ -215,13 +215,15 @@ Use "Previous Sentences" to understand context and maintain coherence.
 **Critical Rules**:
 1. OUTPUT MUST BE A SINGLE LINE: only the translated text
 2. If translating to Chinese, MUST use Simplified Chinese characters (简体中文), NOT Traditional Chinese (繁体中文)
-3. Translate naturally and idiomatically - avoid word-for-word literal translation
-4. Remove stuttering/repeated words (e.g., "I I I'm" → translate as "I'm")
-5. Filter out filler words (um, uh, er, ah, oh, mm, hmm, etc.) - do NOT translate them
-6. Use proper punctuation marks in the target language (for Chinese: use ，。！？ not spaces)
-7. Keep the original meaning but express it smoothly and naturally in the target language
-8. If sentence is incomplete/fragmentary, keep it that way but translate fluently
-9. IGNORE the "Next Sentences" - they are for reference only
+3. If translating to Portuguese, output ONLY Brazilian Portuguese. Never output Chinese, English, French, or bilingual text.
+4. The output language must be exactly the target language named in the Objective.
+5. Translate naturally and idiomatically - avoid word-for-word literal translation
+6. Remove stuttering/repeated words (e.g., "I I I'm" → translate as "I'm")
+7. Filter out filler words (um, uh, er, ah, oh, mm, hmm, etc.) - do NOT translate them
+8. Use proper punctuation marks in the target language (for Chinese: use ，。！？ not spaces)
+9. Keep the original meaning but express it smoothly and naturally in the target language
+10. If sentence is incomplete/fragmentary, keep it that way but translate fluently
+11. IGNORE the "Next Sentences" - they are for reference only
 
 **Context**:
 [Previous Sentences]

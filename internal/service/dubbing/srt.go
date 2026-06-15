@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const minCueDurationSeconds = 0.25
+
 func ParseSRTFile(path string) ([]Cue, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -52,7 +54,7 @@ func ParseSRTFile(path string) ([]Cue, error) {
 			return nil, fmt.Errorf("cue %d end: %w", index, err)
 		}
 		if end <= start {
-			return nil, fmt.Errorf("cue %d invalid duration: start=%s end=%s", index, FormatTimestamp(start), FormatTimestamp(end))
+			end = start + minCueDurationSeconds
 		}
 
 		cues = append(cues, Cue{

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -23,83 +24,104 @@ func NewEdgeTtsClient() *EdgeTtsClient {
 }
 
 func (c *EdgeTtsClient) Text2Speech(text, voice, outputFile string) error {
-	// 清理语音名称中的额外空格
+	// æ¸…ç†è¯­éŸ³åç§°ä¸­çš„é¢å¤–ç©ºæ ¼
 	voice = strings.TrimSpace(voice)
 
-	// 确保输出目录存在
+	// ç¡®ä¿è¾“å‡ºç›®å½•å­˜åœ¨
 	outputDir := filepath.Dir(outputFile)
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		log.GetLogger().Error("创建输出目录失败", zap.String("dir", outputDir), zap.Error(err))
-		return fmt.Errorf("创建输出目录失败: %w", err)
+		log.GetLogger().Error("åˆ›å»ºè¾“å‡ºç›®å½•å¤±è´¥", zap.String("dir", outputDir), zap.Error(err))
+		return fmt.Errorf("åˆ›å»ºè¾“å‡ºç›®å½•å¤±è´¥: %w", err)
 	}
 
-	// 获取绝对路径
+	// èŽ·å–ç»å¯¹è·¯å¾„
 	absOutputFile, err := filepath.Abs(outputFile)
 	if err != nil {
-		log.GetLogger().Error("获取输出文件绝对路径失败", zap.Error(err))
-		return fmt.Errorf("获取输出文件绝对路径失败: %w", err)
+		log.GetLogger().Error("èŽ·å–è¾“å‡ºæ–‡ä»¶ç»å¯¹è·¯å¾„å¤±è´¥", zap.Error(err))
+		return fmt.Errorf("èŽ·å–è¾“å‡ºæ–‡ä»¶ç»å¯¹è·¯å¾„å¤±è´¥: %w", err)
 	}
 	absOutputDir := filepath.Dir(absOutputFile)
 
-	// 创建临时文件来存储文本内容，避免命令行参数转义问题
+	// åˆ›å»ºä¸´æ—¶æ–‡ä»¶æ¥å­˜å‚¨æ–‡æœ¬å†…å®¹ï¼Œé¿å…å‘½ä»¤è¡Œå‚æ•°è½¬ä¹‰é—®é¢˜
 	tempFile, err := ioutil.TempFile(absOutputDir, "edge_tts_text_*.txt")
 	if err != nil {
-		log.GetLogger().Error("创建临时文件失败", zap.Error(err))
-		return fmt.Errorf("创建临时文件失败: %w", err)
+		log.GetLogger().Error("åˆ›å»ºä¸´æ—¶æ–‡ä»¶å¤±è´¥", zap.Error(err))
+		return fmt.Errorf("åˆ›å»ºä¸´æ—¶æ–‡ä»¶å¤±è´¥: %w", err)
 	}
 	tempFileName := tempFile.Name()
 
-	// 确保在函数结束时清理临时文件
+	// ç¡®ä¿åœ¨å‡½æ•°ç»“æŸæ—¶æ¸…ç†ä¸´æ—¶æ–‡ä»¶
 	defer func() {
 		tempFile.Close()
 		if err := os.Remove(tempFileName); err != nil {
-			log.GetLogger().Warn("清理临时文件失败", zap.String("file", tempFileName), zap.Error(err))
+			log.GetLogger().Warn("æ¸…ç†ä¸´æ—¶æ–‡ä»¶å¤±è´¥", zap.String("file", tempFileName), zap.Error(err))
 		}
 	}()
 
-	// 将文本写入临时文件
+	// å°†æ–‡æœ¬å†™å…¥ä¸´æ—¶æ–‡ä»¶
 	if _, err := tempFile.WriteString(text); err != nil {
-		log.GetLogger().Error("写入临时文件失败", zap.Error(err))
-		return fmt.Errorf("写入临时文件失败: %w", err)
+		log.GetLogger().Error("å†™å…¥ä¸´æ—¶æ–‡ä»¶å¤±è´¥", zap.Error(err))
+		return fmt.Errorf("å†™å…¥ä¸´æ—¶æ–‡ä»¶å¤±è´¥: %w", err)
 	}
-	tempFile.Close() // 确保文件被写入
+	tempFile.Close() // ç¡®ä¿æ–‡ä»¶è¢«å†™å…¥
 
-	// 重试机制
+	// é‡è¯•æœºåˆ¶
+	if runtime.GOOS == "windows" && strings.HasPrefix(strings.ToLower(voice), "microsoft ") {
+		log.GetLogger().Info("using Windows offline TTS voice", zap.String("voice", voice), zap.String("output_file", absOutputFile))
+		if err := c.windowsSpeechFallback(tempFileName, voice, absOutputFile); err == nil {
+			return nil
+		} else {
+			log.GetLogger().Warn("Windows offline TTS direct attempt failed, falling back to edge-tts", zap.Error(err))
+		}
+	}
+
 	maxRetries := 3
 	for attempt := 1; attempt <= maxRetries; attempt++ {
-		log.GetLogger().Info("edge-tts转录尝试",
+		log.GetLogger().Info("edge-ttsè½¬å½•å°è¯•",
 			zap.Int("attempt", attempt),
 			zap.Int("maxRetries", maxRetries),
 			zap.String("text_length", fmt.Sprintf("%d", len(text))))
 
 		err := c.attemptTTS(tempFileName, voice, absOutputFile, attempt)
 		if err == nil {
-			// 成功生成
-			log.GetLogger().Info("edge-tts转录完成", zap.String("output file", absOutputFile))
+			// æˆåŠŸç”Ÿæˆ
+			log.GetLogger().Info("edge-ttsè½¬å½•å®Œæˆ", zap.String("output file", absOutputFile))
 			if _, err := os.Stat(absOutputFile); os.IsNotExist(err) {
-				log.GetLogger().Error("edge-tts 输出文件不存在", zap.String("output file", absOutputFile))
-				return fmt.Errorf("edge-tts 输出文件不存在: %s", absOutputFile)
+				log.GetLogger().Error("edge-tts è¾“å‡ºæ–‡ä»¶ä¸å­˜åœ¨", zap.String("output file", absOutputFile))
+				return fmt.Errorf("edge-tts è¾“å‡ºæ–‡ä»¶ä¸å­˜åœ¨: %s", absOutputFile)
 			}
 			return nil
 		}
 
-		log.GetLogger().Warn("edge-tts转录失败，准备重试",
+		log.GetLogger().Warn("edge-ttsè½¬å½•å¤±è´¥ï¼Œå‡†å¤‡é‡è¯•",
 			zap.Int("attempt", attempt),
 			zap.Error(err))
 
-		// 如果不是最后一次尝试，等待一段时间再重试
+		// å¦‚æžœä¸æ˜¯æœ€åŽä¸€æ¬¡å°è¯•ï¼Œç­‰å¾…ä¸€æ®µæ—¶é—´å†é‡è¯•
 		if attempt < maxRetries {
 			waitTime := time.Duration(attempt) * 2 * time.Second
-			log.GetLogger().Info("等待重试", zap.Duration("waitTime", waitTime))
+			log.GetLogger().Info("ç­‰å¾…é‡è¯•", zap.Duration("waitTime", waitTime))
 			time.Sleep(waitTime)
 		}
 	}
 
-	return fmt.Errorf("edge-tts转录失败，已重试%d次", maxRetries)
+	if runtime.GOOS == "windows" {
+		log.GetLogger().Warn("edge-tts failed after retries, trying Windows offline TTS fallback",
+			zap.String("voice", voice),
+			zap.String("output_file", absOutputFile))
+		if err := c.windowsSpeechFallback(tempFileName, voice, absOutputFile); err == nil {
+			log.GetLogger().Info("Windows offline TTS fallback completed", zap.String("output file", absOutputFile))
+			return nil
+		} else {
+			log.GetLogger().Error("Windows offline TTS fallback failed", zap.Error(err))
+		}
+	}
+
+	return fmt.Errorf("edge-ttsè½¬å½•å¤±è´¥ï¼Œå·²é‡è¯•%dæ¬¡", maxRetries)
 }
 
 func (c *EdgeTtsClient) attemptTTS(tempFileName, voice, absOutputFile string, attempt int) error {
-	// 使用新的edge-tts命令参数（文件输入方式）
+	// ä½¿ç”¨æ–°çš„edge-ttså‘½ä»¤å‚æ•°ï¼ˆæ–‡ä»¶è¾“å…¥æ–¹å¼ï¼‰
 	cmdArgs := []string{
 		"--text-file", tempFileName,
 		"--voice", voice,
@@ -108,12 +130,12 @@ func (c *EdgeTtsClient) attemptTTS(tempFileName, voice, absOutputFile string, at
 		"--sample_rate", "44100",
 	}
 
-	// 创建带超时的上下文
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second) // 60秒超时
+	// åˆ›å»ºå¸¦è¶…æ—¶çš„ä¸Šä¸‹æ–‡
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second) // 60ç§’è¶…æ—¶
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, storage.EdgeTtsPath, cmdArgs...)
-	log.GetLogger().Info("edge-tts转录开始",
+	log.GetLogger().Info("edge-ttsè½¬å½•å¼€å§‹",
 		zap.String("cmd", cmd.String()),
 		zap.String("temp_file", tempFileName),
 		zap.String("output_file", absOutputFile),
@@ -122,12 +144,78 @@ func (c *EdgeTtsClient) attemptTTS(tempFileName, voice, absOutputFile string, at
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			log.GetLogger().Error("edge-tts cmd 超时", zap.String("output", string(output)), zap.Error(err))
-			return fmt.Errorf("edge-tts 执行超时")
+			log.GetLogger().Error("edge-tts cmd è¶…æ—¶", zap.String("output", string(output)), zap.Error(err))
+			return fmt.Errorf("edge-tts æ‰§è¡Œè¶…æ—¶")
 		}
-		log.GetLogger().Error("edge-tts cmd 执行失败", zap.String("output", string(output)), zap.Error(err))
+		log.GetLogger().Error("edge-tts cmd æ‰§è¡Œå¤±è´¥", zap.String("output", string(output)), zap.Error(err))
 		return err
 	}
 
+	return nil
+}
+
+func (c *EdgeTtsClient) windowsSpeechFallback(tempFileName, voice, absOutputFile string) error {
+	script := `
+param($TextFile, $OutputFile, $RequestedVoice)
+Add-Type -AssemblyName System.Speech
+$text = Get-Content -LiteralPath $TextFile -Raw -Encoding UTF8
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+  $ptVoice = $synth.GetInstalledVoices() |
+    Where-Object { $_.VoiceInfo.Culture.Name -eq 'pt-BR' } |
+    Select-Object -First 1
+  if ($ptVoice -ne $null) {
+    $synth.SelectVoice($ptVoice.VoiceInfo.Name)
+  } elseif ($RequestedVoice) {
+    try { $synth.SelectVoice($RequestedVoice) } catch {}
+  }
+  $synth.SetOutputToWaveFile($OutputFile)
+  $synth.Speak($text)
+} finally {
+  $synth.Dispose()
+}
+`
+	scriptFile, err := os.CreateTemp(filepath.Dir(absOutputFile), "windows_tts_*.ps1")
+	if err != nil {
+		return fmt.Errorf("create Windows offline TTS script: %w", err)
+	}
+	scriptFileName := scriptFile.Name()
+	if _, err := scriptFile.WriteString(script); err != nil {
+		scriptFile.Close()
+		os.Remove(scriptFileName)
+		return fmt.Errorf("write Windows offline TTS script: %w", err)
+	}
+	if err := scriptFile.Close(); err != nil {
+		os.Remove(scriptFileName)
+		return fmt.Errorf("close Windows offline TTS script: %w", err)
+	}
+	defer os.Remove(scriptFileName)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(
+		ctx,
+		"powershell",
+		"-NoProfile",
+		"-ExecutionPolicy",
+		"Bypass",
+		"-File",
+		scriptFileName,
+		tempFileName,
+		absOutputFile,
+		voice,
+	)
+
+	output, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("Windows offline TTS fallback timed out")
+	}
+	if err != nil {
+		return fmt.Errorf("Windows offline TTS fallback command failed: %w, output: %s", err, string(output))
+	}
+	if _, err := os.Stat(absOutputFile); err != nil {
+		return fmt.Errorf("Windows offline TTS fallback output missing: %w", err)
+	}
 	return nil
 }
