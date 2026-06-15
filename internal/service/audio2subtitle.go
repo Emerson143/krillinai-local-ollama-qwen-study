@@ -733,14 +733,22 @@ func splitSrt(stepParam *types.SubtitleTaskStepParam) error {
 		log.GetLogger().Error("audioToSubtitle splitSrt create originLanguageSrtFile error", zap.Any("taskId", stepParam.TaskId), zap.Error(err))
 		return fmt.Errorf("audioToSubtitle splitSrt create originLanguageSrtFile error: %w", err)
 	}
-	defer originLanguageSrtFile.Close()
+	defer func() {
+		if originLanguageSrtFile != nil {
+			originLanguageSrtFile.Close()
+		}
+	}()
 
 	targetLanguageSrtFile, err := os.Create(targetLanguageSrtFilePath)
 	if err != nil {
 		log.GetLogger().Error("audioToSubtitle.splitSrt create targetLanguageSrtFile error", zap.Any("taskId", stepParam.TaskId), zap.Error(err))
 		return fmt.Errorf("audioToSubtitle.splitSrt create targetLanguageSrtFile error: %w", err)
 	}
-	defer targetLanguageSrtFile.Close()
+	defer func() {
+		if targetLanguageSrtFile != nil {
+			targetLanguageSrtFile.Close()
+		}
+	}()
 
 	isTargetOnTop := stepParam.SubtitleResultType == types.SubtitleResultTypeBilingualTranslationOnTop
 
@@ -769,6 +777,25 @@ func splitSrt(stepParam *types.SubtitleTaskStepParam) error {
 		return fmt.Errorf("audioToSubtitle splitSrt scan bilingual srt file error: %w", err)
 	}
 	// 添加原语言单语字幕
+	if err = originLanguageSrtFile.Close(); err != nil {
+		originLanguageSrtFile = nil
+		log.GetLogger().Error("audioToSubtitle splitSrt close originLanguageSrtFile error", zap.Any("taskId", stepParam.TaskId), zap.Error(err))
+		return fmt.Errorf("audioToSubtitle splitSrt close originLanguageSrtFile error: %w", err)
+	}
+	originLanguageSrtFile = nil
+	if err = targetLanguageSrtFile.Close(); err != nil {
+		targetLanguageSrtFile = nil
+		log.GetLogger().Error("audioToSubtitle splitSrt close targetLanguageSrtFile error", zap.Any("taskId", stepParam.TaskId), zap.Error(err))
+		return fmt.Errorf("audioToSubtitle splitSrt close targetLanguageSrtFile error: %w", err)
+	}
+	targetLanguageSrtFile = nil
+	if err = util.NormalizeSrtFile(originLanguageSrtFilePath); err != nil {
+		log.GetLogger().Warn("audioToSubtitle splitSrt normalize originLanguageSrtFile error", zap.Any("taskId", stepParam.TaskId), zap.Error(err))
+	}
+	if err = util.NormalizeSrtFile(targetLanguageSrtFilePath); err != nil {
+		log.GetLogger().Warn("audioToSubtitle splitSrt normalize targetLanguageSrtFile error", zap.Any("taskId", stepParam.TaskId), zap.Error(err))
+	}
+
 	subtitleInfo := types.SubtitleFileInfo{
 		Path:               originLanguageSrtFilePath,
 		LanguageIdentifier: string(stepParam.OriginLanguage),

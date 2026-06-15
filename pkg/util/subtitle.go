@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -190,6 +191,153 @@ func MergeSrtFiles(finalFile string, files ...string) error {
 	writer.Flush()
 
 	return nil
+}
+
+type normalizedSrtBlock struct {
+	start int64
+	end   int64
+	lines []string
+}
+
+// NormalizeSrtFile sorts SRT blocks by start time, renumbers them, and trims simple overlaps.
+func NormalizeSrtFile(filePath string) error {
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return err
+	}
+
+	blocks := parseSrtBlocksForNormalize(string(content))
+	if len(blocks) == 0 {
+		return nil
+	}
+
+	sort.SliceStable(blocks, func(i, j int) bool {
+		if blocks[i].start == blocks[j].start {
+			return blocks[i].end < blocks[j].end
+		}
+		return blocks[i].start < blocks[j].start
+	})
+
+	for i := 0; i < len(blocks)-1; i++ {
+		nextStart := blocks[i+1].start
+		if blocks[i].end >= nextStart && nextStart > blocks[i].start {
+			blocks[i].end = nextStart - 1
+		}
+	}
+
+	var builder strings.Builder
+	for i, block := range blocks {
+		builder.WriteString(strconv.Itoa(i + 1))
+		builder.WriteString("\n")
+		builder.WriteString(formatSrtMilliseconds(block.start))
+		builder.WriteString(" --> ")
+		builder.WriteString(formatSrtMilliseconds(block.end))
+		builder.WriteString("\n")
+		for _, line := range block.lines {
+			builder.WriteString(line)
+			builder.WriteString("\n")
+		}
+		builder.WriteString("\n")
+	}
+
+	return os.WriteFile(filePath, []byte(builder.String()), 0644)
+}
+
+func parseSrtBlocksForNormalize(content string) []normalizedSrtBlock {
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	content = strings.ReplaceAll(content, "\r", "\n")
+
+	var blocks []normalizedSrtBlock
+	for _, rawBlock := range regexp.MustCompile(`\n{2,}`).Split(strings.TrimSpace(content), -1) {
+		lines := strings.Split(rawBlock, "\n")
+		if len(lines) < 3 {
+			continue
+		}
+
+		timeLineIndex := -1
+		for i, line := range lines {
+			if strings.Contains(line, "-->") {
+				timeLineIndex = i
+				break
+			}
+		}
+		if timeLineIndex == -1 || timeLineIndex+1 >= len(lines) {
+			continue
+		}
+
+		parts := strings.Split(lines[timeLineIndex], "-->")
+		if len(parts) != 2 {
+			continue
+		}
+		start, err := parseSrtMilliseconds(strings.TrimSpace(parts[0]))
+		if err != nil {
+			continue
+		}
+		end, err := parseSrtMilliseconds(strings.TrimSpace(parts[1]))
+		if err != nil || end <= start {
+			continue
+		}
+
+		textLines := make([]string, 0, len(lines)-timeLineIndex-1)
+		for _, line := range lines[timeLineIndex+1:] {
+			line = strings.TrimRight(line, " \t")
+			if strings.TrimSpace(line) != "" {
+				textLines = append(textLines, line)
+			}
+		}
+		if len(textLines) == 0 {
+			continue
+		}
+
+		blocks = append(blocks, normalizedSrtBlock{
+			start: start,
+			end:   end,
+			lines: textLines,
+		})
+	}
+
+	return blocks
+}
+
+func parseSrtMilliseconds(value string) (int64, error) {
+	parts := strings.Split(value, ":")
+	if len(parts) != 3 {
+		return 0, fmt.Errorf("invalid SRT timestamp: %s", value)
+	}
+	hours, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	minutes, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	secondsParts := strings.Split(parts[2], ",")
+	if len(secondsParts) != 2 {
+		return 0, fmt.Errorf("invalid SRT timestamp: %s", value)
+	}
+	seconds, err := strconv.ParseInt(secondsParts[0], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	milliseconds, err := strconv.ParseInt(secondsParts[1], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return (((hours*60)+minutes)*60+seconds)*1000 + milliseconds, nil
+}
+
+func formatSrtMilliseconds(value int64) string {
+	if value < 0 {
+		value = 0
+	}
+	hours := value / 3600000
+	value %= 3600000
+	minutes := value / 60000
+	value %= 60000
+	seconds := value / 1000
+	milliseconds := value % 1000
+	return fmt.Sprintf("%02d:%02d:%02d,%03d", hours, minutes, seconds, milliseconds)
 }
 
 // 给定文件和替换map，将文件中所有的key替换成value

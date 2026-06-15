@@ -66,7 +66,7 @@ func (c *EdgeTtsClient) Text2Speech(text, voice, outputFile string) error {
 	tempFile.Close() // ç¡®ä¿æ–‡ä»¶è¢«å†™å…¥
 
 	// é‡è¯•æœºåˆ¶
-	if runtime.GOOS == "windows" && strings.HasPrefix(strings.ToLower(voice), "microsoft ") {
+	if shouldUseWindowsOfflineTTS(voice) {
 		log.GetLogger().Info("using Windows offline TTS voice", zap.String("voice", voice), zap.String("output_file", absOutputFile))
 		if err := c.windowsSpeechFallback(tempFileName, voice, absOutputFile); err == nil {
 			return nil
@@ -118,6 +118,14 @@ func (c *EdgeTtsClient) Text2Speech(text, voice, outputFile string) error {
 	}
 
 	return fmt.Errorf("edge-ttsè½¬å½•å¤±è´¥ï¼Œå·²é‡è¯•%dæ¬¡", maxRetries)
+}
+
+func shouldUseWindowsOfflineTTS(voice string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	normalizedVoice := strings.ToLower(strings.TrimSpace(voice))
+	return strings.HasPrefix(normalizedVoice, "microsoft ") || strings.HasPrefix(normalizedVoice, "pt-br-")
 }
 
 func (c *EdgeTtsClient) attemptTTS(tempFileName, voice, absOutputFile string, attempt int) error {
